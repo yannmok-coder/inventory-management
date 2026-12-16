@@ -357,6 +357,32 @@ async function saveState(state, mgmtUnit) {
 /* ---------------------------------------------------------------
  * 공통 UI 컴포넌트
  * ------------------------------------------------------------- */
+// 좁은 화면(모바일) 여부. 표 대신 카드로 보여줄지, 모달을 바텀시트로 띄울지
+// 판단하는 데 씁니다. Tailwind 의 md(768px) 기준과 맞춰 두었습니다.
+const MOBILE_QUERY = '(max-width: 767px)';
+
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia(MOBILE_QUERY).matches : false
+  ));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = window.matchMedia(MOBILE_QUERY);
+    const onChange = (e) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    // 사파리 구버전은 addEventListener 를 지원하지 않아 addListener 로 넘어갑니다.
+    if (mq.addEventListener) {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  return isMobile;
+}
+
 function GlobalStyle() {
   return (
     <style>{`
@@ -382,6 +408,15 @@ function GlobalStyle() {
         font-family: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
         color: var(--ink);
         background: var(--bg);
+
+        /* 노치·홈 인디케이터 영역. 설치형(PWA)으로 열었을 때 헤더가 상태바
+           밑에 깔리거나 하단 버튼이 홈 바에 가리는 것을 막습니다. */
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+        --safe-left: env(safe-area-inset-left, 0px);
+        --safe-right: env(safe-area-inset-right, 0px);
+        /* 하단 탭바 높이. 좁은 화면에서만 탭바가 뜨므로 기본값은 0입니다. */
+        --tabbar-h: 0px;
       }
       .jamul-mono { font-family: 'IBM Plex Mono', 'IBM Plex Sans KR', monospace; font-variant-numeric: tabular-nums; }
       .jamul-root table { width: max-content; min-width: 100%; border-collapse: collapse; }
@@ -395,6 +430,70 @@ function GlobalStyle() {
       .jamul-btn-primary { background: var(--accent); color: #fff; }
       .jamul-btn-primary:hover { background: var(--accent-hover); }
       .jamul-focus:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+      /* 화면 높이. 모바일 브라우저의 100vh 는 주소창 높이를 포함해서 아랫줄이
+         잘리므로, 주소창을 뺀 실제 높이인 100dvh 를 씁니다. */
+      .jamul-screen { height: 100vh; height: 100dvh; }
+      .jamul-screen-min { min-height: 100vh; min-height: 100dvh; }
+
+      /* 좁은 화면에서 모달을 아래에서 올라오는 바텀시트로 띄웁니다.
+         입력창이 엄지 근처로 와서 한 손으로 쓰기 편해집니다. */
+      .jamul-sheet {
+        border-radius: 16px 16px 0 0;
+        border-bottom: 0;
+        padding-bottom: var(--safe-bottom);
+        animation: jamul-sheet-up 0.18s ease-out;
+      }
+      @keyframes jamul-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+      @media (prefers-reduced-motion: reduce) { .jamul-sheet { animation: none; } }
+
+      /* 손가락으로 누르는 작은 버튼의 최소 크기.
+         아이콘만 있는 버튼이 너무 작아 누르기 어려운 문제를 막습니다. */
+      .jamul-tap { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; }
+
+      /* 표를 감싸는 스크롤 영역. 첫 열과 열 제목을 고정하려면 스크롤 주체가
+         이 요소여야 하므로 overflow 를 여기서 잡습니다. */
+      .jamul-table-wrap { overflow: auto; -webkit-overflow-scrolling: touch; }
+      /* 열 제목 고정. 긴 목록을 내려봐도 어느 숫자인지 알 수 있습니다. */
+      .jamul-root .jamul-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+
+      /* 표가 화면 폭을 넘치기 쉬운 구간(태블릿 세로까지). 1024px 이상에서는
+         표가 그대로 다 들어가므로 아무것도 손대지 않습니다. */
+      @media (max-width: 1023px) {
+        /* 셀 여백을 줄여 표 너비 자체를 좁힙니다. */
+        .jamul-root .jamul-table-wrap th, .jamul-root .jamul-table-wrap td { padding-left: 8px; padding-right: 8px; }
+        .jamul-root .jamul-table-wrap th { padding-top: 10px; padding-bottom: 10px; }
+        .jamul-root .jamul-table-wrap td { padding-top: 10px; padding-bottom: 10px; }
+
+        /* 첫 열(품목명·이름) 고정. 가로로 밀어도 어느 행의 숫자인지 알 수 있습니다.
+           여러 열을 합친 칸(colspan)은 상세 패널이라 제외합니다. */
+        .jamul-root .jamul-table-wrap th:not([colspan]):first-child,
+        .jamul-root .jamul-table-wrap td:not([colspan]):first-child {
+          position: sticky; left: 0; z-index: 1; background: var(--surface);
+        }
+        .jamul-root .jamul-table-wrap thead th:not([colspan]):first-child { z-index: 3; }
+        .jamul-root .jamul-table-wrap tbody tr.jamul-row-alt td:not([colspan]):first-child { background: #FAFBFC; }
+        .jamul-root .jamul-table-wrap th:not([colspan]):first-child::after,
+        .jamul-root .jamul-table-wrap td:not([colspan]):first-child::after {
+          content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; background: var(--border);
+        }
+      }
+
+      @media (max-width: 767px) {
+        .jamul-root { --tabbar-h: 58px; }
+        /* 표 영역 높이를 묶어야 열 제목 고정이 실제로 동작합니다. */
+        .jamul-table-wrap { max-height: calc(100dvh - 15rem); }
+        .jamul-tap { min-width: 44px; min-height: 44px; }
+
+        /* iOS 사파리는 글자가 16px 보다 작은 입력칸을 누르면 화면을 확대해 버리고
+           원래대로 돌아오지 않습니다. 좁은 화면에서는 16px 로 올려 이를 막습니다. */
+        .jamul-root input, .jamul-root select, .jamul-root textarea { font-size: 16px; }
+        /* 체크박스는 기본 크기가 너무 작아 손가락으로 누르기 어렵습니다. */
+        .jamul-root input[type="checkbox"], .jamul-root input[type="radio"] { width: 18px; height: 18px; }
+        /* .jamul-tap 이 display 를 정해 버려 Tailwind 의 hidden 을 이기므로,
+           좁은 화면에서 감출 요소는 이 클래스로 확실히 숨깁니다. */
+        .jamul-hide-mobile { display: none !important; }
+      }
     `}</style>
   );
 }
@@ -431,22 +530,35 @@ function CategoryTabs({ value, onChange, size = 'md' }) {
 }
 
 function Modal({ title, onClose, children, wide }) {
+  const isMobile = useIsMobile();
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4"
+      className={`fixed inset-0 z-40 flex ${isMobile ? 'items-end' : 'items-center justify-center p-4'}`}
       style={{ background: 'rgba(14,24,38,0.45)' }}
-      onClick={onClose}
+      // 좁은 화면에서는 스크롤하려다 배경을 잘못 눌러 입력하던 내용이 날아가는 일이
+      // 많아, 배경 탭으로는 닫지 않고 닫기(X) 버튼으로만 닫게 했습니다.
+      onClick={isMobile ? undefined : onClose}
     >
       <div
-        className={`jamul-card w-full ${wide ? 'max-w-2xl' : 'max-w-md'} overflow-y-auto jamul-scrollbar`}
-        style={{ maxHeight: '85vh' }}
+        className={`jamul-card w-full flex flex-col ${isMobile ? 'jamul-sheet' : (wide ? 'max-w-2xl' : 'max-w-md')}`}
+        style={{ maxHeight: isMobile ? 'calc(100dvh - 2.5rem)' : '85vh' }}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' ? title : undefined}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-          <h3 className="font-semibold text-sm" style={{ color: 'var(--ink)' }}>{title}</h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-gray-100"><X size={16} /></button>
+        {/* 아래에서 올라오는 창임을 알리는 손잡이 표시 */}
+        {isMobile && (
+          <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+            <span className="block rounded-full" style={{ width: '36px', height: '4px', background: 'var(--border)' }} />
+          </div>
+        )}
+        {/* 제목줄은 고정해서 긴 양식을 스크롤해도 닫기 버튼이 늘 보이게 합니다. */}
+        <div className="flex items-center justify-between gap-2 px-4 md:px-5 py-3 md:py-4 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
+          <h3 className="font-semibold text-sm min-w-0" style={{ color: 'var(--ink)' }}>{title}</h3>
+          <button onClick={onClose} className="p-1 rounded hover:bg-gray-100 shrink-0 jamul-tap" aria-label="닫기"><X size={18} /></button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-4 md:p-5 overflow-y-auto jamul-scrollbar">{children}</div>
       </div>
     </div>
   );
@@ -466,11 +578,12 @@ function ConfirmDialog({ confirmState, setConfirmState }) {
             {confirmState.detail && <p className="text-xs mt-1" style={{ color: 'var(--ink-soft)' }}>{confirmState.detail}</p>}
           </div>
         </div>
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setConfirmState(null)} className="px-3 py-1.5 rounded-lg text-sm border" style={{ borderColor: 'var(--border)' }}>취소</button>
+        {/* 좁은 화면에서는 버튼을 넓게 깔아 잘못 누르는 일을 줄입니다. */}
+        <div className="flex gap-2 justify-stretch sm:justify-end">
+          <button onClick={() => setConfirmState(null)} className="flex-1 sm:flex-none px-4 py-2.5 sm:py-1.5 rounded-lg text-sm border jamul-focus" style={{ borderColor: 'var(--border)' }}>취소</button>
           <button
             onClick={() => { confirmState.onConfirm(); setConfirmState(null); }}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium text-white"
+            className="flex-1 sm:flex-none px-4 py-2.5 sm:py-1.5 rounded-lg text-sm font-medium text-white jamul-focus"
             style={{ background: 'var(--danger)' }}
           >
             확인
@@ -486,8 +599,9 @@ function Toast({ toast }) {
   const isDanger = toast.tone === 'danger';
   return (
     <div
-      className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm text-white"
-      style={{ background: isDanger ? 'var(--danger)' : 'var(--ink)' }}
+      className="fixed right-3 left-3 md:left-auto md:right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm text-white"
+      /* 하단 탭바·홈 인디케이터 위로 띄웁니다. */
+      style={{ background: isDanger ? 'var(--danger)' : 'var(--ink)', bottom: 'calc(var(--tabbar-h) + var(--safe-bottom) + 0.75rem)' }}
     >
       {isDanger ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
       {toast.msg}
@@ -563,25 +677,33 @@ const NAV_ITEMS = [
 
 // 사이드바는 열려 있을 때만 렌더링됩니다. 좁은 화면에서는 화면 위에 겹쳐 뜨고,
 // 넓은 화면에서는 본문 옆에 자리를 차지합니다.
-function Sidebar({ activeTab, setActiveTab, state, calc, onToggle, isAdmin }) {
+// 메뉴 옆에 띄우는 알림 배지 개수. 사이드바와 하단 탭바가 같이 씁니다.
+function makeBadgeFor(state, calc) {
   const deficitCount = state.items.filter((it) => calc.diff(it) < 0).length;
   const pendingDisposalCount = state.disposals.filter((d) => d.status === 'pending').length;
   const pendingMaintenanceCount = state.maintenance.filter((m) => m.status === 'pending').length;
   const pendingAdminCount = state.admins.filter((a) => a.status === 'pending').length;
-  const badgeFor = (id) => {
-    if (id === 'inventory' && deficitCount > 0) return deficitCount;
-    if (id === 'disposal' && pendingDisposalCount > 0) return pendingDisposalCount;
-    if (id === 'maintenance' && pendingMaintenanceCount > 0) return pendingMaintenanceCount;
-    if (id === 'admins' && pendingAdminCount > 0) return pendingAdminCount;
+  return (id) => {
+    if (id === 'inventory') return deficitCount;
+    if (id === 'disposal') return pendingDisposalCount;
+    if (id === 'maintenance') return pendingMaintenanceCount;
+    if (id === 'admins') return pendingAdminCount;
     return 0;
   };
+}
+
+// 과부족은 빨강, 결재·처리 대기 성격은 주황으로 구분합니다.
+const badgeColor = (id) => ((id === 'disposal' || id === 'maintenance' || id === 'admins') ? 'var(--warning)' : 'var(--danger)');
+
+function Sidebar({ activeTab, setActiveTab, state, calc, onToggle, isAdmin }) {
+  const badgeFor = makeBadgeFor(state, calc);
   const visibleNavItems = NAV_ITEMS.filter((item) => item.id !== 'admins' || isAdmin);
   return (
     <aside
       className="w-60 shrink-0 flex flex-col fixed inset-y-0 left-0 z-40 md:static md:z-auto"
-      style={{ background: 'var(--sidebar)' }}
+      style={{ background: 'var(--sidebar)', paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }}
     >
-      <div className="px-3 py-5 flex items-center justify-between gap-2 border-b" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
+      <div className="px-3 py-4 md:py-5 flex items-center justify-between gap-2 border-b" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shrink-0 overflow-hidden p-0.5">
             <img src={LOGO_DATA_URI} alt="로고" className="w-full h-full object-contain" />
@@ -593,11 +715,12 @@ function Sidebar({ activeTab, setActiveTab, state, calc, onToggle, isAdmin }) {
         </div>
         <button
           onClick={onToggle}
-          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 jamul-focus"
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 jamul-focus jamul-tap"
           style={{ background: 'var(--sidebar-active)' }}
           title="메뉴 닫기"
+          aria-label="메뉴 닫기"
         >
-          <X size={15} color="#fff" />
+          <X size={16} color="#fff" />
         </button>
       </div>
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto jamul-scrollbar">
@@ -609,7 +732,7 @@ function Sidebar({ activeTab, setActiveTab, state, calc, onToggle, isAdmin }) {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className="relative w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors jamul-focus"
+              className="relative w-full flex items-center gap-2.5 px-3 py-3 md:py-2 rounded-lg text-sm transition-colors jamul-focus"
               style={{ background: active ? 'var(--sidebar-active)' : 'transparent', color: active ? '#fff' : 'var(--sidebar-text)' }}
             >
               <Icon size={16} />
@@ -617,7 +740,7 @@ function Sidebar({ activeTab, setActiveTab, state, calc, onToggle, isAdmin }) {
               {badge > 0 && (
                 <span
                   className="jamul-mono text-xs px-1.5 py-0.5 rounded-full"
-                  style={{ background: (item.id === 'disposal' || item.id === 'maintenance' || item.id === 'admins') ? 'var(--warning)' : 'var(--danger)', color: '#fff' }}
+                  style={{ background: badgeColor(item.id), color: '#fff' }}
                 >
                   {badge}
                 </span>
@@ -642,11 +765,16 @@ const TAB_TITLES = {
 function Topbar({ activeTab, currentAdmin, isAdmin, saving, onRefresh, onSwitch, activeUnit, canSwitchUnit, onSwitchUnit, menuOpen, onToggleMenu }) {
   const otherUnit = MGMT_UNITS.find((u) => u !== activeUnit) || activeUnit;
   return (
-    <header className="flex items-center justify-between gap-3 px-4 md:px-6 py-4 border-b shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+    <header
+      className="flex items-center justify-between gap-2 md:gap-3 px-3 md:px-6 py-2.5 md:py-4 border-b shrink-0"
+      /* 설치형(PWA)에서 헤더가 노치·상태바 밑에 깔리지 않도록 위 여백을 더합니다. */
+      style={{ borderColor: 'var(--border)', background: 'var(--surface)', paddingTop: 'calc(var(--safe-top) + 0.625rem)' }}
+    >
       <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1">
+        {/* 좁은 화면에서는 하단 탭바의 '메뉴'로 여니 헤더 햄버거는 감춥니다. */}
         <button
           onClick={onToggleMenu}
-          className="p-2 rounded-lg border shrink-0 jamul-focus"
+          className="jamul-hide-mobile p-2 rounded-lg border shrink-0 jamul-focus jamul-tap"
           style={{ borderColor: 'var(--border)' }}
           title={menuOpen ? '메뉴 닫기' : '메뉴 열기'}
           aria-label={menuOpen ? '메뉴 닫기' : '메뉴 열기'}
@@ -655,7 +783,8 @@ function Topbar({ activeTab, currentAdmin, isAdmin, saving, onRefresh, onSwitch,
         </button>
         <div className="min-w-0">
           <h2 className="text-base font-bold truncate" style={{ color: 'var(--ink)' }}>{TAB_TITLES[activeTab]}</h2>
-          <p className="text-xs jamul-mono truncate" style={{ color: 'var(--ink-soft)' }}>{todayStr().split('-').join('.')}</p>
+          {/* 날짜는 세로 공간을 아끼기 위해 좁은 화면에서 감춥니다. */}
+          <p className="text-xs jamul-mono truncate hidden md:block" style={{ color: 'var(--ink-soft)' }}>{todayStr().split('-').join('.')}</p>
         </div>
       </div>
       <div className="flex items-center gap-1.5 md:gap-3 shrink-0">
@@ -669,7 +798,7 @@ function Topbar({ activeTab, currentAdmin, isAdmin, saving, onRefresh, onSwitch,
           onClick={() => canSwitchUnit && onSwitchUnit(otherUnit)}
           disabled={!canSwitchUnit}
           title={canSwitchUnit ? `${otherUnit}로 전환` : '소속 중대의 데이터만 볼 수 있습니다'}
-          className="text-xs font-medium px-2.5 py-1.5 rounded-lg border jamul-focus"
+          className="text-xs font-medium px-2.5 py-1.5 rounded-lg border jamul-focus jamul-tap"
           style={{
             borderColor: canSwitchUnit ? 'var(--accent)' : 'var(--border)',
             color: canSwitchUnit ? 'var(--accent)' : 'var(--ink-soft)',
@@ -678,7 +807,7 @@ function Topbar({ activeTab, currentAdmin, isAdmin, saving, onRefresh, onSwitch,
         >
           {activeUnit}
         </button>
-        <button onClick={onRefresh} className="p-2 rounded-lg border jamul-focus" style={{ borderColor: 'var(--border)' }} title="새로고침">
+        <button onClick={onRefresh} className="p-2 rounded-lg border jamul-focus jamul-tap" style={{ borderColor: 'var(--border)' }} title="새로고침" aria-label="새로고침">
           <RefreshCw size={14} />
         </button>
         <div className="flex items-center gap-1.5 md:gap-2 pl-1.5 md:pl-3 border-l" style={{ borderColor: 'var(--border)' }}>
@@ -692,12 +821,78 @@ function Topbar({ activeTab, currentAdmin, isAdmin, saving, onRefresh, onSwitch,
           >
             {isAdmin ? '관리자' : '일반 사용자'}
           </span>
-          <button onClick={onSwitch} className="p-1.5 rounded-lg hover:bg-gray-100" title="관리자 전환">
-            <LogOut size={14} style={{ color: 'var(--ink-soft)' }} />
+          <button onClick={onSwitch} className="p-1.5 rounded-lg hover:bg-gray-100 jamul-tap" title="관리자 전환" aria-label="로그아웃">
+            <LogOut size={16} style={{ color: 'var(--ink-soft)' }} />
           </button>
         </div>
       </div>
     </header>
+  );
+}
+
+// 하단 탭바에 둘 메뉴. 자주 쓰는 네 개만 두고 나머지는 '메뉴'로 넘깁니다.
+const BOTTOM_NAV_IDS = ['dashboard', 'inventory', 'issuance', 'itemsManage'];
+// 탭바에 없는 메뉴 중 알림이 뜰 수 있는 것들. '메뉴' 탭에 합계로 표시합니다.
+const MENU_BADGE_IDS = ['disposal', 'maintenance', 'admins'];
+
+// 좁은 화면 전용 하단 고정 탭바. 엄지로 닿는 위치에 주요 메뉴를 둬서
+// 매번 햄버거 메뉴를 열지 않아도 되게 합니다.
+function BottomNav({ activeTab, setActiveTab, onOpenMenu, menuOpen, state, calc, isAdmin }) {
+  const badgeFor = makeBadgeFor(state, calc);
+  const items = BOTTOM_NAV_IDS
+    .map((id) => NAV_ITEMS.find((n) => n.id === id))
+    .filter(Boolean);
+  const menuBadge = MENU_BADGE_IDS
+    .filter((id) => id !== 'admins' || isAdmin)
+    .reduce((sum, id) => sum + badgeFor(id), 0);
+
+  const cell = (key, Icon, label, active, badge, onClick, badgeTone) => (
+    <button
+      key={key}
+      onClick={onClick}
+      className="flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 jamul-focus"
+      style={{ color: active ? 'var(--accent)' : 'var(--ink-soft)' }}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+    >
+      <span className="relative">
+        <Icon size={20} strokeWidth={active ? 2.4 : 1.8} />
+        {badge > 0 && (
+          <span
+            className="absolute -top-1.5 -right-2 jamul-mono rounded-full text-white text-center"
+            style={{ background: badgeTone, fontSize: '10px', lineHeight: '15px', minWidth: '15px', height: '15px', padding: '0 3px' }}
+          >
+            {badge > 99 ? '99+' : badge}
+          </span>
+        )}
+      </span>
+      <span className="text-[10px] leading-none truncate w-full px-0.5">{label}</span>
+    </button>
+  );
+
+  return (
+    <nav
+      className="md:hidden fixed bottom-0 left-0 right-0 z-20 border-t flex items-stretch"
+      style={{
+        background: 'var(--surface)',
+        borderColor: 'var(--border)',
+        height: 'calc(var(--tabbar-h) + var(--safe-bottom))',
+        paddingBottom: 'var(--safe-bottom)',
+        paddingLeft: 'var(--safe-left)',
+        paddingRight: 'var(--safe-right)',
+      }}
+    >
+      {items.map((item) => cell(
+        item.id,
+        item.icon,
+        item.label,
+        activeTab === item.id && !menuOpen,
+        badgeFor(item.id),
+        () => setActiveTab(item.id),
+        badgeColor(item.id),
+      ))}
+      {cell('menu', Menu, '메뉴', menuOpen, menuBadge, onOpenMenu, 'var(--warning)')}
+    </nav>
   );
 }
 
@@ -849,9 +1044,12 @@ function LoginGate({ onLogin, onSignup, onRecover }) {
   };
 
   return (
-    <div className="jamul-root min-h-screen w-full flex items-center justify-center p-6">
+    <div
+      className="jamul-root jamul-screen-min w-full flex items-center justify-center p-4 md:p-6"
+      style={{ paddingTop: 'calc(var(--safe-top) + 1rem)', paddingBottom: 'calc(var(--safe-bottom) + 1rem)' }}
+    >
       <GlobalStyle />
-      <div className="jamul-card w-full max-w-md p-8">
+      <div className="jamul-card w-full max-w-md p-6 md:p-8">
         <div className="flex items-center gap-3 mb-1">
           <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center overflow-hidden p-0.5 border" style={{ borderColor: 'var(--border)' }}>
             <img src={LOGO_DATA_URI} alt="로고" className="w-full h-full object-contain" />
@@ -1165,7 +1363,116 @@ function TransferModal({ itemId, state, calc, actions, onClose }) {
   );
 }
 
+// 품목 한 줄을 펼쳤을 때 나오는 상세(창고별 보유 · 불출 인원).
+// 넓은 화면의 표와 좁은 화면의 카드가 같이 씁니다.
+function ItemDetailPanel({ it, state, calc, onTransfer }) {
+  const rowsAtWh = state.stock.filter((s) => s.itemId === it.id && s.qty > 0);
+  const holdersOfItem = state.holdings.filter((h) => h.itemId === it.id && h.qty > 0);
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+      <div>
+        <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>창고별 보유 현황</p>
+        {rowsAtWh.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>보관 중인 창고가 없습니다.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {rowsAtWh.map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-xs py-1">
+                <div className="min-w-0">
+                  <span style={{ color: 'var(--ink)' }}>{calc.whName(s.warehouseId)}</span>
+                  <p style={{ color: 'var(--ink-soft)' }}>{calc.boxLabel(s.warehouseId, s.boxId)}</p>
+                </div>
+                <span className="jamul-mono shrink-0" style={{ color: 'var(--ink-soft)' }}>{fmtNum(s.qty)}{it.unit}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <button
+          onClick={(e) => { e.stopPropagation(); onTransfer(it.id); }}
+          className="mt-3 text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+          style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+        >
+          <ArrowLeftRight size={12} />창고간 이동
+        </button>
+      </div>
+      <div>
+        <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>불출 인원 현황 (보유중)</p>
+        {holdersOfItem.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>현재 불출되어 보유중인 인원이 없습니다.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {holdersOfItem.map((h) => {
+              const pr = state.persons.find((x) => x.id === h.personId);
+              return (
+                <div key={h.id} className="flex items-center justify-between gap-2 text-xs py-1">
+                  <span className="min-w-0 truncate" style={{ color: 'var(--ink)' }}>{pr ? `${pr.dept} · ${pr.name}` : '(삭제된 인원)'}</span>
+                  <span className="jamul-mono shrink-0" style={{ color: 'var(--ink-soft)' }}>{fmtNum(h.qty)}{it.unit}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// 카드 안에서 숫자들을 2열 격자로 깔아 가로 스크롤 없이 한눈에 보여줍니다.
+function StatGrid({ stats }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+      {stats.map((s) => (
+        <div key={s.label} className="flex items-baseline justify-between gap-2 min-w-0">
+          <span className="text-xs shrink-0" style={{ color: 'var(--ink-soft)' }}>{s.label}</span>
+          {s.node || (
+            <span className="jamul-mono text-sm font-semibold truncate" style={{ color: s.tone || 'var(--ink)' }}>{s.value}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// 좁은 화면에서 표 한 줄을 대신하는 카드.
+function MobileCard({ title, titleTone, meta, right, stats, open, onToggle, nested, accent, footer, children }) {
+  return (
+    <div
+      className="jamul-card overflow-hidden"
+      style={{
+        borderLeft: accent ? `3px solid ${accent}` : undefined,
+        marginLeft: nested ? '0.5rem' : undefined,
+      }}
+    >
+      <div
+        className={`px-3 py-2.5 ${onToggle ? 'cursor-pointer' : ''}`}
+        onClick={onToggle}
+        role={onToggle ? 'button' : undefined}
+        aria-expanded={onToggle ? !!open : undefined}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {onToggle && (open ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />)}
+              <span className="text-sm font-semibold truncate" style={{ color: titleTone || 'var(--ink)' }}>{title}</span>
+            </div>
+            {meta && <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--ink-soft)', paddingLeft: onToggle ? '1.25rem' : 0 }}>{meta}</p>}
+          </div>
+          {right && <div className="shrink-0">{right}</div>}
+        </div>
+        {stats && <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}><StatGrid stats={stats} /></div>}
+        {footer}
+      </div>
+      {open && children && (
+        <div className="px-3 pb-3 pt-1 border-t" style={{ borderColor: 'var(--border)', background: '#FAFBFC' }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function InventoryView({ state, calc, actions }) {
+  const isMobile = useIsMobile();
   const [view, setView] = useState('item');
   const [category, setCategory] = useState(DEFAULT_CATEGORY);
   const [search, setSearch] = useState('');
@@ -1187,8 +1494,6 @@ function InventoryView({ state, calc, actions }) {
     const pendingSum = calc.pendingDisposal(it.id);
     const diff = calc.diff(it);
     const isOpen = expandedItem === it.id;
-    const rowsAtWh = state.stock.filter((s) => s.itemId === it.id && s.qty > 0);
-    const holdersOfItem = state.holdings.filter((h) => h.itemId === it.id && h.qty > 0);
     return (
       <React.Fragment key={it.id}>
         <tr
@@ -1211,55 +1516,72 @@ function InventoryView({ state, calc, actions }) {
         {isOpen && (
           <tr>
             <td colSpan={11} className="px-4 pb-4 pt-0" style={{ background: '#FAFBFC' }}>
-              <div className="pl-8 pt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>창고별 보유 현황</p>
-                  {rowsAtWh.length === 0 ? (
-                    <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>보관 중인 창고가 없습니다.</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {rowsAtWh.map((s) => (
-                        <div key={s.id} className="flex items-center justify-between text-xs py-1">
-                          <div>
-                            <span style={{ color: 'var(--ink)' }}>{calc.whName(s.warehouseId)}</span>
-                            <p style={{ color: 'var(--ink-soft)' }}>{calc.boxLabel(s.warehouseId, s.boxId)}</p>
-                          </div>
-                          <span className="jamul-mono" style={{ color: 'var(--ink-soft)' }}>{fmtNum(s.qty)}{it.unit}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setTransferItem(it.id); }}
-                    className="mt-3 text-xs px-3 py-1.5 rounded-lg border inline-flex items-center gap-1"
-                    style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
-                  >
-                    <ArrowLeftRight size={12} />창고간 이동
-                  </button>
-                </div>
-                <div>
-                  <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>불출 인원 현황 (보유중)</p>
-                  {holdersOfItem.length === 0 ? (
-                    <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>현재 불출되어 보유중인 인원이 없습니다.</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {holdersOfItem.map((h) => {
-                        const pr = state.persons.find((x) => x.id === h.personId);
-                        return (
-                          <div key={h.id} className="flex items-center justify-between text-xs py-1">
-                            <span style={{ color: 'var(--ink)' }}>{pr ? `${pr.dept} · ${pr.name}` : '(삭제된 인원)'}</span>
-                            <span className="jamul-mono" style={{ color: 'var(--ink-soft)' }}>{fmtNum(h.qty)}{it.unit}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+              <div className="pl-8 pt-2">
+                <ItemDetailPanel it={it} state={state} calc={calc} onTransfer={setTransferItem} />
               </div>
             </td>
           </tr>
         )}
       </React.Fragment>
+    );
+  };
+
+  // ── 좁은 화면용 카드 ────────────────────────────────────────────
+  // 사이즈 한 종류짜리 카드. 누르면 창고별·인원별 상세가 열립니다.
+  const renderItemCard = (it, nested) => {
+    const diff = calc.diff(it);
+    const pendingSum = calc.pendingDisposal(it.id);
+    const isOpen = expandedItem === it.id;
+    const metaParts = [it.season, it.part, it.size && `${it.size}`, it.unit].filter(Boolean);
+    return (
+      <MobileCard
+        key={it.id}
+        title={nested ? (it.size || '사이즈 없음') : it.name}
+        meta={nested ? [it.part, it.unit].filter(Boolean).join(' · ') : metaParts.join(' · ')}
+        right={<DiffBadge value={diff} />}
+        accent={diff < 0 ? 'var(--danger)' : diff > 0 ? 'var(--warning)' : 'transparent'}
+        nested={nested}
+        open={isOpen}
+        onToggle={() => setExpandedItem(isOpen ? null : it.id)}
+        stats={[
+          { label: '재산', value: fmtNum(it.propertyQty) },
+          { label: '보유', value: fmtNum(calc.totalStock(it.id)) },
+          { label: '불출', value: fmtNum(calc.totalHeld(it.id)) },
+          { label: '폐기대기', value: fmtNum(pendingSum), tone: pendingSum > 0 ? 'var(--warning)' : 'var(--ink-soft)' },
+        ]}
+      >
+        <ItemDetailPanel it={it} state={state} calc={calc} onTransfer={setTransferItem} />
+      </MobileCard>
+    );
+  };
+
+  // 사이즈가 여러 종류인 묶음 카드. 합계를 보여주고 펼치면 사이즈별로 나옵니다.
+  const renderGroupCard = (g) => {
+    const totals = calc.groupTotals(g.items);
+    const isOpen = expandedGroup === g.key;
+    const onePart = sharedValue(g.items, (x) => x.part || '');
+    const oneUnit = sharedValue(g.items, (x) => x.unit || '');
+    const meta = [g.season, onePart || '상하의 혼합', `${g.items.length}종 사이즈`, oneUnit].filter(Boolean).join(' · ');
+    return (
+      <MobileCard
+        key={g.key}
+        title={g.name}
+        meta={meta}
+        right={<DiffBadge value={totals.diff} />}
+        accent={totals.diff < 0 ? 'var(--danger)' : totals.diff > 0 ? 'var(--warning)' : 'transparent'}
+        open={isOpen}
+        onToggle={() => setExpandedGroup(isOpen ? null : g.key)}
+        stats={[
+          { label: '재산', value: fmtNum(totals.propertyQty) },
+          { label: '보유', value: fmtNum(totals.stock) },
+          { label: '불출', value: fmtNum(totals.held) },
+          { label: '폐기대기', value: fmtNum(totals.pendingDisposal), tone: totals.pendingDisposal > 0 ? 'var(--warning)' : 'var(--ink-soft)' },
+        ]}
+      >
+        <div className="space-y-2">
+          {g.items.map((it) => renderItemCard(it, true))}
+        </div>
+      </MobileCard>
     );
   };
 
@@ -1272,14 +1594,22 @@ function InventoryView({ state, calc, actions }) {
         </div>
         {/* 품목별로 볼 때만 대분류를 나눠 봅니다. */}
         {view === 'item' && <CategoryTabs value={category} onChange={setCategory} size="sm" />}
-        <div className="relative">
+        <div className="relative flex-1 min-w-[9rem]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-soft)' }} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="w-full pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
         </div>
       </div>
 
-      {view === 'item' ? (
-        <div className="jamul-card overflow-x-auto">
+      {view === 'item' ? (isMobile ? (
+        /* 좁은 화면: 11열짜리 표는 가로로 밀어야 숫자가 보여서, 카드로 바꿉니다. */
+        <div className="space-y-2">
+          {groups.length === 0 && (
+            <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>{category}로 등록된 품목이 없습니다.</div>
+          )}
+          {groups.map((g) => (g.items.length === 1 ? renderItemCard(g.items[0], false) : renderGroupCard(g)))}
+        </div>
+      ) : (
+        <div className="jamul-card jamul-table-wrap jamul-scrollbar">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
@@ -1310,7 +1640,7 @@ function InventoryView({ state, calc, actions }) {
                 return (
                   <React.Fragment key={g.key}>
                     <tr
-                      className={`jamul-ledger-row cursor-pointer border-b last:border-0 ${totals.diff < 0 ? 'status-deficit' : totals.diff > 0 ? 'status-surplus' : ''}`}
+                      className={`jamul-ledger-row jamul-row-alt cursor-pointer border-b last:border-0 ${totals.diff < 0 ? 'status-deficit' : totals.diff > 0 ? 'status-surplus' : ''}`}
                       style={{ borderColor: 'var(--border)', background: '#FAFBFC' }}
                       onClick={() => setExpandedGroup(isGroupOpen ? null : g.key)}
                     >
@@ -1333,7 +1663,7 @@ function InventoryView({ state, calc, actions }) {
             </tbody>
           </table>
         </div>
-      ) : (
+      )) : (
         <div className="space-y-3">
           {state.warehouses.length === 0 && (
             <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>등록된 창고가 없습니다. 창고 관리에서 먼저 등록해주세요.</div>
@@ -1359,7 +1689,7 @@ function InventoryView({ state, calc, actions }) {
                     {rows.length === 0 ? (
                       <p className="text-xs py-3" style={{ color: 'var(--ink-soft)' }}>보관중인 품목이 없습니다.</p>
                     ) : (
-                      <div className="overflow-x-auto jamul-scrollbar">
+                      <div className="jamul-table-wrap jamul-scrollbar">
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-left" style={{ color: 'var(--ink-soft)' }}>
@@ -1549,6 +1879,7 @@ function WarehouseMapModal({ warehouseId, state, calc, actions, setConfirmState,
 }
 
 function WarehousesView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [editingId, setEditingId] = useState(null);
@@ -1588,18 +1919,248 @@ function WarehousesView({ state, calc, actions, setConfirmState }) {
     if (ok) setSplitTarget(null);
   };
 
+  // 창고 한 곳의 보관 품목 목록. 같은 이름은 묶고 동계/하계는 따로 둡니다.
+  const warehouseStock = (w) => {
+    const items = state.stock.filter((s) => s.warehouseId === w.id && s.qty > 0);
+    const itemGroups = [];
+    const groupIndex = {};
+    items.forEach((s) => {
+      const it = calc.item(s.itemId);
+      if (!it) return;
+      const key = itemGroupKey(it);
+      if (!groupIndex[key]) {
+        groupIndex[key] = { key, name: it.name, season: it.season || '', itemIds: new Set(), rows: [] };
+        itemGroups.push(groupIndex[key]);
+      }
+      groupIndex[key].itemIds.add(s.itemId);
+      groupIndex[key].rows.push(s);
+    });
+    itemGroups.sort(byKoNameSeason);
+    return { items, itemGroups };
+  };
+
+  // ── 좁은 화면용 카드 ────────────────────────────────────────────
+  const renderWarehouseCard = (w) => {
+    const isOpen = expandedWh === w.id;
+    const { items, itemGroups } = warehouseStock(w);
+    const editing = editingId === w.id;
+    if (editing) {
+      // 수정 중에는 입력칸을 세로로 쌓아 좁은 화면에서도 다 보이게 합니다.
+      return (
+        <div key={w.id} className="jamul-card p-3 space-y-2">
+          <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="창고명" className="w-full border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
+          <input value={editLoc} onChange={(e) => setEditLoc(e.target.value)} placeholder="위치" className="w-full border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
+          <div className="flex gap-2">
+            <button onClick={saveEdit} className="flex-1 py-2.5 rounded-lg text-sm font-medium" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>저장</button>
+            <button onClick={() => setEditingId(null)} className="flex-1 py-2.5 rounded-lg text-sm border" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>취소</button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <MobileCard
+        key={w.id}
+        title={w.name}
+        meta={w.location || '위치 미지정'}
+        right={(
+          <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+            보관 <span className="jamul-mono text-sm font-semibold" style={{ color: 'var(--ink)' }}>{fmtNum(calc.whStockSum(w.id))}</span>개
+          </span>
+        )}
+        open={isOpen}
+        onToggle={() => setExpandedWh(isOpen ? null : w.id)}
+        footer={(
+          <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+            <button
+              onClick={(e) => { e.stopPropagation(); setMapWarehouseId(w.id); }}
+              className="text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+              style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+            >
+              <LayoutGrid size={12} />약도 관리
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); startEdit(w); }}
+              className="text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+              style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+            >
+              <Pencil size={12} />수정
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmState({
+                  message: `'${w.name}' 창고를 삭제하시겠습니까?`,
+                  detail: '보관중인 품목이 있으면 삭제할 수 없습니다.',
+                  onConfirm: () => actions.deleteWarehouse(w.id),
+                });
+              }}
+              className="ml-auto rounded-lg border jamul-tap"
+              style={{ borderColor: 'var(--border)' }}
+              aria-label="창고 삭제"
+            >
+              <Trash2 size={14} color="var(--danger)" />
+            </button>
+          </div>
+        )}
+      >
+        {renderStockPanel(w, items, itemGroups)}
+      </MobileCard>
+    );
+  };
+
+  // 창고를 펼쳤을 때 나오는 보관 품목 패널. 넓은 화면의 표와 좁은 화면의 카드가 같이 씁니다.
+  const renderStockPanel = (w, items, itemGroups) => (
+    <>
+          <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>보관중인 품목</p>
+          {items.length === 0 ? (
+            <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>보관중인 품목이 없습니다.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {itemGroups.map((grp) => {
+                const multi = grp.itemIds.size > 1;
+                const groupKey = `${w.id}:${grp.key}`;
+                const isGroupOpen = expandedItemGroup === groupKey;
+                const rowsToShow = multi ? (isGroupOpen ? grp.rows : []) : grp.rows;
+                return (
+                  <div key={grp.key}>
+                    {multi && (
+                      <button
+                        onClick={() => setExpandedItemGroup(isGroupOpen ? null : groupKey)}
+                        className="w-full flex items-center justify-between py-1.5"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--ink)' }}>
+                          {isGroupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                          {grp.name}
+                          <span className="text-xs font-normal" style={{ color: 'var(--ink-soft)' }}>
+                            {grp.season ? `${grp.season} · ` : ''}{grp.itemIds.size}종 사이즈
+                          </span>
+                        </span>
+                        <span className="jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>
+                          {fmtNum(grp.rows.reduce((a, b) => a + b.qty, 0))}
+                        </span>
+                      </button>
+                    )}
+              {rowsToShow.map((s) => {
+                const it = calc.item(s.itemId);
+                if (!it) return null;
+                const isEditingThis = editingStock === s.id;
+                const isEditingLocThis = editingLocation === s.id;
+                const isSplitting = splitTarget === s.id;
+                return (
+                  <div key={s.id} className="py-2 border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-sm" style={{ color: 'var(--ink)' }}>{it.name}{itemTag(it)}</span>
+                      {isEditingThis ? (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number" value={editQty} onChange={(e) => setEditQty(e.target.value)}
+                            className="w-20 border rounded-md px-2 py-1 text-sm text-right jamul-mono"
+                            style={{ borderColor: 'var(--border)' }} autoFocus
+                          />
+                          <button onClick={saveEditStock} className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>저장</button>
+                          <button onClick={() => setEditingStock(null)} className="text-xs px-2 py-1 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="jamul-mono" style={{ color: 'var(--ink-soft)' }}>{fmtNum(s.qty)}{it.unit}</span>
+                          <button
+                            onClick={() => startEditStock(s)}
+                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                          >
+                            <Pencil size={11} />수정
+                          </button>
+                          <button
+                            onClick={() => setIssueTarget({ itemId: s.itemId, warehouseId: s.warehouseId })}
+                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                          >
+                            <ArrowLeftRight size={11} />불출
+                          </button>
+                          {s.qty > 1 && (
+                            <button
+                              onClick={() => startSplit(s)}
+                              className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
+                              style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                            >
+                              <Scissors size={11} />분할
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 mt-1 flex-wrap">
+                      {isEditingLocThis ? (
+                        <>
+                          <div className="flex-1">
+                            <LocationSelect warehouseId={w.id} state={state} value={locationDraft} onChange={setLocationDraft} />
+                          </div>
+                          <button onClick={saveEditLocation} className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>저장</button>
+                          <button onClick={() => setEditingLocation(null)} className="text-xs px-2 py-1 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>위치: {calc.boxLabel(w.id, s.boxId)}</span>
+                          <button
+                            onClick={() => startEditLocation(s)}
+                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                          >
+                            <LayoutGrid size={11} />위치 수정
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {isSplitting && (
+                      <div className="mt-2 p-2 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)', background: '#FAFBFC' }}>
+                        <p className="text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
+                          위치 분할 · 현재 {fmtNum(s.qty)}{it.unit} 중 일부를 다른 위치로 나눠 보관
+                        </p>
+                        <LocationSelect warehouseId={w.id} state={state} value={splitBoxId} onChange={setSplitBoxId} excludeBoxId={s.boxId} />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number" min={1} max={s.qty - 1} value={splitQty} onChange={(e) => setSplitQty(e.target.value)}
+                            placeholder={`분할 수량 (최대 ${s.qty - 1})`}
+                            className="flex-1 border rounded-md px-2 py-1.5 text-sm jamul-focus"
+                            style={{ borderColor: 'var(--border)' }}
+                          />
+                          <button onClick={doSplit} className="jamul-btn-primary text-xs px-3 py-1.5 rounded-md whitespace-nowrap">분할 확인</button>
+                          <button onClick={() => setSplitTarget(null)} className="text-xs px-2 py-1.5 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <div className="jamul-card p-4">
         <h3 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>새 창고 등록</h3>
-        <div className="flex flex-wrap gap-2">
+        {/* 좁은 화면에서는 입력칸을 세로로 쌓습니다. */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="창고명" className="flex-1 border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
           <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="위치 (선택)" className="flex-1 border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
-          <button onClick={submit} className="jamul-btn-primary rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center gap-1"><Plus size={14} />등록</button>
+          <button onClick={submit} className="jamul-btn-primary rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium inline-flex items-center justify-center gap-1"><Plus size={14} />등록</button>
         </div>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        <div className="space-y-2">
+          {state.warehouses.length === 0 && (
+            <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>등록된 창고가 없습니다.</div>
+          )}
+          {state.warehouses.map((w) => renderWarehouseCard(w))}
+        </div>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
@@ -1616,22 +2177,7 @@ function WarehousesView({ state, calc, actions, setConfirmState }) {
             )}
             {state.warehouses.map((w) => {
               const isOpen = expandedWh === w.id;
-              const items = state.stock.filter((s) => s.warehouseId === w.id && s.qty > 0);
-              const itemGroups = [];
-              const groupIndex = {};
-              items.forEach((s) => {
-                const it = calc.item(s.itemId);
-                if (!it) return;
-                // 동계/하계는 서로 다른 물자라 따로 묶습니다.
-                const key = itemGroupKey(it);
-                if (!groupIndex[key]) {
-                  groupIndex[key] = { key, name: it.name, season: it.season || '', itemIds: new Set(), rows: [] };
-                  itemGroups.push(groupIndex[key]);
-                }
-                groupIndex[key].itemIds.add(s.itemId);
-                groupIndex[key].rows.push(s);
-              });
-              itemGroups.sort(byKoNameSeason);
+              const { items, itemGroups } = warehouseStock(w);
               return (
                 <React.Fragment key={w.id}>
                   <tr className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
@@ -1681,132 +2227,7 @@ function WarehousesView({ state, calc, actions, setConfirmState }) {
                     <tr>
                       <td colSpan={5} className="px-4 pb-4 pt-0" style={{ background: '#FAFBFC' }}>
                         <div className="pl-8 pt-2">
-                          <p className="text-xs font-medium mb-2" style={{ color: 'var(--ink-soft)' }}>보관중인 품목</p>
-                          {items.length === 0 ? (
-                            <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>보관중인 품목이 없습니다.</p>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {itemGroups.map((grp) => {
-                                const multi = grp.itemIds.size > 1;
-                                const groupKey = `${w.id}:${grp.key}`;
-                                const isGroupOpen = expandedItemGroup === groupKey;
-                                const rowsToShow = multi ? (isGroupOpen ? grp.rows : []) : grp.rows;
-                                return (
-                                  <div key={grp.key}>
-                                    {multi && (
-                                      <button
-                                        onClick={() => setExpandedItemGroup(isGroupOpen ? null : groupKey)}
-                                        className="w-full flex items-center justify-between py-1.5"
-                                      >
-                                        <span className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--ink)' }}>
-                                          {isGroupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                                          {grp.name}
-                                          <span className="text-xs font-normal" style={{ color: 'var(--ink-soft)' }}>
-                                            {grp.season ? `${grp.season} · ` : ''}{grp.itemIds.size}종 사이즈
-                                          </span>
-                                        </span>
-                                        <span className="jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>
-                                          {fmtNum(grp.rows.reduce((a, b) => a + b.qty, 0))}
-                                        </span>
-                                      </button>
-                                    )}
-                              {rowsToShow.map((s) => {
-                                const it = calc.item(s.itemId);
-                                if (!it) return null;
-                                const isEditingThis = editingStock === s.id;
-                                const isEditingLocThis = editingLocation === s.id;
-                                const isSplitting = splitTarget === s.id;
-                                return (
-                                  <div key={s.id} className="py-2 border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                      <span className="text-sm" style={{ color: 'var(--ink)' }}>{it.name}{itemTag(it)}</span>
-                                      {isEditingThis ? (
-                                        <div className="flex items-center gap-2">
-                                          <input
-                                            type="number" value={editQty} onChange={(e) => setEditQty(e.target.value)}
-                                            className="w-20 border rounded-md px-2 py-1 text-sm text-right jamul-mono"
-                                            style={{ borderColor: 'var(--border)' }} autoFocus
-                                          />
-                                          <button onClick={saveEditStock} className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>저장</button>
-                                          <button onClick={() => setEditingStock(null)} className="text-xs px-2 py-1 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
-                                        </div>
-                                      ) : (
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                          <span className="jamul-mono" style={{ color: 'var(--ink-soft)' }}>{fmtNum(s.qty)}{it.unit}</span>
-                                          <button
-                                            onClick={() => startEditStock(s)}
-                                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
-                                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
-                                          >
-                                            <Pencil size={11} />수정
-                                          </button>
-                                          <button
-                                            onClick={() => setIssueTarget({ itemId: s.itemId, warehouseId: s.warehouseId })}
-                                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
-                                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
-                                          >
-                                            <ArrowLeftRight size={11} />불출
-                                          </button>
-                                          {s.qty > 1 && (
-                                            <button
-                                              onClick={() => startSplit(s)}
-                                              className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
-                                              style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
-                                            >
-                                              <Scissors size={11} />분할
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center justify-between gap-2 mt-1 flex-wrap">
-                                      {isEditingLocThis ? (
-                                        <>
-                                          <div className="flex-1">
-                                            <LocationSelect warehouseId={w.id} state={state} value={locationDraft} onChange={setLocationDraft} />
-                                          </div>
-                                          <button onClick={saveEditLocation} className="text-xs px-2 py-1 rounded-md" style={{ background: 'var(--success-bg)', color: 'var(--success)' }}>저장</button>
-                                          <button onClick={() => setEditingLocation(null)} className="text-xs px-2 py-1 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>위치: {calc.boxLabel(w.id, s.boxId)}</span>
-                                          <button
-                                            onClick={() => startEditLocation(s)}
-                                            className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1"
-                                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
-                                          >
-                                            <LayoutGrid size={11} />위치 수정
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
-                                    {isSplitting && (
-                                      <div className="mt-2 p-2 rounded-lg border space-y-2" style={{ borderColor: 'var(--border)', background: '#FAFBFC' }}>
-                                        <p className="text-xs font-medium" style={{ color: 'var(--ink-soft)' }}>
-                                          위치 분할 · 현재 {fmtNum(s.qty)}{it.unit} 중 일부를 다른 위치로 나눠 보관
-                                        </p>
-                                        <LocationSelect warehouseId={w.id} state={state} value={splitBoxId} onChange={setSplitBoxId} excludeBoxId={s.boxId} />
-                                        <div className="flex items-center gap-2">
-                                          <input
-                                            type="number" min={1} max={s.qty - 1} value={splitQty} onChange={(e) => setSplitQty(e.target.value)}
-                                            placeholder={`분할 수량 (최대 ${s.qty - 1})`}
-                                            className="flex-1 border rounded-md px-2 py-1.5 text-sm jamul-focus"
-                                            style={{ borderColor: 'var(--border)' }}
-                                          />
-                                          <button onClick={doSplit} className="jamul-btn-primary text-xs px-3 py-1.5 rounded-md whitespace-nowrap">분할 확인</button>
-                                          <button onClick={() => setSplitTarget(null)} className="text-xs px-2 py-1.5 rounded-md" style={{ color: 'var(--ink-soft)' }}>취소</button>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
+                          {renderStockPanel(w, items, itemGroups)}
                         </div>
                       </td>
                     </tr>
@@ -1817,6 +2238,7 @@ function WarehousesView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {issueTarget && (
         <WarehouseIssueModal
@@ -2445,6 +2867,7 @@ function IssuanceView({ state, calc, actions, showToast }) {
  * 인원 관리
  * ------------------------------------------------------------- */
 function PersonsView({ state, calc, actions, showToast, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [name, setName] = useState('');
   const [dept, setDept] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -2452,6 +2875,14 @@ function PersonsView({ state, calc, actions, showToast, setConfirmState }) {
   const submit = () => { actions.addPerson(name, dept); setName(''); setDept(''); };
   const holdingsOf = (personId) => state.holdings.filter((h) => h.personId === personId && h.qty > 0);
   const sortedPersons = [...state.persons].sort((a, b) => squadRank(a.dept) - squadRank(b.dept) || (a.dept || '').localeCompare(b.dept || '', 'ko') || (a.name || '').localeCompare(b.name || '', 'ko'));
+  // 이미 소속 순으로 정렬돼 있으므로, 연속된 같은 소속끼리 묶기만 하면 됩니다.
+  const deptGroups = sortedPersons.reduce((acc, p) => {
+    const key = p.dept || '';
+    const last = acc[acc.length - 1];
+    if (last && last[0] === key) last[1].push(p);
+    else acc.push([key, [p]]);
+    return acc;
+  }, []);
 
   const requestDelete = (p) => {
     const holdings = holdingsOf(p.id);
@@ -2466,14 +2897,52 @@ function PersonsView({ state, calc, actions, showToast, setConfirmState }) {
     <div className="space-y-4">
       <div className="jamul-card p-4">
         <h3 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>새 인원 등록</h3>
-        <div className="flex flex-wrap gap-2">
+        {/* 좁은 화면에서는 입력칸을 세로로 쌓습니다. */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름" className="flex-1 border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
           <input value={dept} onChange={(e) => setDept(e.target.value)} placeholder="소속" className="flex-1 border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
-          <button onClick={submit} className="jamul-btn-primary rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center gap-1"><UserPlus size={14} />등록</button>
+          <button onClick={submit} className="jamul-btn-primary rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium inline-flex items-center justify-center gap-1"><UserPlus size={14} />등록</button>
         </div>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        /* 좁은 화면: 소속별로 묶어 카드로 보여줍니다. */
+        <div className="space-y-3">
+          {state.persons.length === 0 && (
+            <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>등록된 인원이 없습니다.</div>
+          )}
+          {deptGroups.map(([deptName, people]) => (
+            <div key={deptName} className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2 px-0.5">
+                <h4 className="text-xs font-bold" style={{ color: 'var(--ink-soft)' }}>{deptName || '소속 미지정'}</h4>
+                <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>{people.length}명</span>
+              </div>
+              {people.map((p) => {
+                const holdings = holdingsOf(p.id);
+                const total = holdings.reduce((a, b) => a + b.qty, 0);
+                return (
+                  <MobileCard
+                    key={p.id}
+                    title={p.name}
+                    meta={holdings.length === 0 ? '보유 품목 없음' : `보유 ${holdings.length}종 · ${fmtNum(total)}개`}
+                    right={(
+                      <button
+                        onClick={() => requestDelete(p)}
+                        className="rounded-lg border jamul-tap"
+                        style={{ borderColor: 'var(--border)' }}
+                        aria-label={`${p.name} 삭제`}
+                      >
+                        <Trash2 size={14} color="var(--danger)" />
+                      </button>
+                    )}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
@@ -2504,6 +2973,7 @@ function PersonsView({ state, calc, actions, showToast, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {deleteTarget && (
         <Modal title={`${deleteTarget.name}님 삭제 - 보유 품목 반납`} onClose={() => setDeleteTarget(null)}>
@@ -2792,6 +3262,7 @@ function EditItemModal({ group, actions, onClose }) {
 }
 
 function ItemsView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [showCreate, setShowCreate] = useState(false);
   const [adjustPropItem, setAdjustPropItem] = useState(null);
   const [editGroup, setEditGroup] = useState(null);
@@ -2844,6 +3315,97 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
     </tr>
   );
 
+  // ── 좁은 화면용 카드 ────────────────────────────────────────────
+  const actionBar = (it) => (
+    <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+      <button
+        onClick={(e) => { e.stopPropagation(); setEditGroup({ name: it.name, season: it.season || '', items: [it] }); }}
+        className="text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+        style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+      >
+        <Pencil size={12} />품목 수정
+      </button>
+      <button
+        onClick={(e) => { e.stopPropagation(); setAdjustPropItem(it.id); }}
+        className="text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+        style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+      >
+        <Pencil size={12} />재산 수정
+      </button>
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          setConfirmState({
+            message: `'${it.name}' 품목을 삭제하시겠습니까?`,
+            detail: '보유/불출 수량이 남아있으면 삭제할 수 없습니다.',
+            onConfirm: () => actions.deleteItem(it.id),
+          });
+        }}
+        className="ml-auto rounded-lg border jamul-tap"
+        style={{ borderColor: 'var(--border)' }}
+        aria-label="품목 삭제"
+      >
+        <Trash2 size={14} color="var(--danger)" />
+      </button>
+    </div>
+  );
+
+  const renderItemCard = (it, nested) => {
+    const maint = calc.maintenanceQty(it.id);
+    return (
+      <MobileCard
+        key={it.id}
+        title={nested ? (it.size || '사이즈 없음') : it.name}
+        meta={nested
+          ? [it.part, it.unit].filter(Boolean).join(' · ')
+          : [it.season, it.part, it.size, it.unit].filter(Boolean).join(' · ')}
+        right={<DiffBadge value={calc.diff(it)} />}
+        nested={nested}
+        stats={[
+          { label: '재산수량', value: fmtNum(it.propertyQty) },
+          { label: '정비입고', value: fmtNum(maint), tone: maint > 0 ? 'var(--warning)' : 'var(--ink-soft)' },
+        ]}
+        footer={actionBar(it)}
+      />
+    );
+  };
+
+  const renderGroupCard = (g) => {
+    const totals = calc.groupTotals(g.items);
+    const isOpen = expandedGroup === g.key;
+    const onePart = sharedValue(g.items, (x) => x.part || '');
+    const oneUnit = sharedValue(g.items, (x) => x.unit || '');
+    return (
+      <MobileCard
+        key={g.key}
+        title={g.name}
+        meta={[g.season, onePart || '상하의 혼합', `${g.items.length}종 사이즈`, oneUnit].filter(Boolean).join(' · ')}
+        right={<DiffBadge value={totals.diff} />}
+        open={isOpen}
+        onToggle={() => setExpandedGroup(isOpen ? null : g.key)}
+        stats={[
+          { label: '재산수량', value: fmtNum(totals.propertyQty) },
+          { label: '정비입고', value: fmtNum(totals.maintenance), tone: totals.maintenance > 0 ? 'var(--warning)' : 'var(--ink-soft)' },
+        ]}
+        footer={(
+          <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+            <button
+              onClick={(e) => { e.stopPropagation(); setEditGroup(g); }}
+              className="text-xs px-3 py-2 rounded-lg border inline-flex items-center gap-1"
+              style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+            >
+              <Pencil size={12} />품목 수정 (사이즈 {g.items.length}종 일괄)
+            </button>
+          </div>
+        )}
+      >
+        <div className="space-y-2">
+          {g.items.map((it) => renderItemCard(it, true))}
+        </div>
+      </MobileCard>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <CategoryTabs value={category} onChange={setCategory} />
@@ -2864,7 +3426,16 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
         <button onClick={() => setShowCreate(true)} className="jamul-btn-primary rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center gap-1"><Plus size={14} />새 품목 등록</button>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        /* 좁은 화면: 9열짜리 표 대신 카드로 보여줍니다. */
+        <div className="space-y-2">
+          {groups.length === 0 && (
+            <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>{category}로 등록된 품목이 없습니다.</div>
+          )}
+          {groups.map((g) => (g.items.length === 1 ? renderItemCard(g.items[0], false) : renderGroupCard(g)))}
+        </div>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
@@ -2894,7 +3465,7 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
               return (
                 <React.Fragment key={g.key}>
                   <tr
-                    className="cursor-pointer border-b last:border-0"
+                    className="jamul-row-alt cursor-pointer border-b last:border-0"
                     style={{ borderColor: 'var(--border)', background: '#FAFBFC' }}
                     onClick={() => setExpandedGroup(isOpen ? null : g.key)}
                   >
@@ -2928,6 +3499,7 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {editGroup && <EditItemModal group={editGroup} actions={actions} onClose={() => setEditGroup(null)} />}
       {showCreate && <CreateItemModal state={state} actions={actions} onClose={() => setShowCreate(false)} />}
@@ -2939,7 +3511,24 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
 /* ---------------------------------------------------------------
  * 폐품 관리
  * ------------------------------------------------------------- */
+// 좁은 화면에서 표 한 덩어리를 대신하는 묶음. 제목을 카드 밖으로 빼서
+// 카드 안에 카드가 들어가는 답답한 모양을 피합니다.
+function MobileSection({ title, count, unit = '건', empty, children }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2 px-0.5">
+        <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>{title}</h3>
+        {count !== undefined && <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>{count}{unit}</span>}
+      </div>
+      {count === 0
+        ? <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>{empty}</div>
+        : children}
+    </div>
+  );
+}
+
 function DisposalView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [itemId, setItemId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [qty, setQty] = useState('');
@@ -2972,10 +3561,50 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
           <input type="number" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="수량" className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유" className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
         </div>
-        <button onClick={submit} className="jamul-btn-primary mt-3 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center gap-1"><Plus size={14} />대기 목록에 등록</button>
+        <button onClick={submit} className="jamul-btn-primary mt-3 w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium inline-flex items-center justify-center gap-1"><Plus size={14} />대기 목록에 등록</button>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        <MobileSection title="폐기 대기 목록" count={pending.length} empty="폐기 대기중인 품목이 없습니다.">
+          {pending.map((d) => (
+            <MobileCard
+              key={d.id}
+              title={`${d.itemName}${d.size ? ` (${d.size})` : ''}`}
+              meta={`${d.warehouseName || '창고 미지정'} · 사유: ${d.reason || '미기재'}`}
+              right={(
+                <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  수량 <span className="jamul-mono text-sm font-semibold" style={{ color: 'var(--ink)' }}>{fmtNum(d.qty)}</span>{calc.item(d.itemId)?.unit || ''}
+                </span>
+              )}
+              accent="var(--warning)"
+              footer={(
+                <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <button
+                    onClick={() => setConfirmState({
+                      message: '폐기 처리를 진행하시겠습니까?',
+                      detail: '재산수량 및 보유수량에서 즉시 차감되며 되돌릴 수 없습니다.',
+                      onConfirm: () => actions.completeDisposal(d.id),
+                    })}
+                    className="text-xs px-3 py-2 rounded-lg font-medium"
+                    style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                  >
+                    폐기 처리
+                  </button>
+                  <button
+                    onClick={() => actions.deleteDisposalPending(d.id)}
+                    className="ml-auto rounded-lg border jamul-tap"
+                    style={{ borderColor: 'var(--border)' }}
+                    aria-label="대기 목록에서 제거"
+                  >
+                    <X size={14} style={{ color: 'var(--ink-soft)' }} />
+                  </button>
+                </div>
+              )}
+            />
+          ))}
+        </MobileSection>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>폐기 대기 목록 ({pending.length})</h3>
         </div>
@@ -3020,9 +3649,25 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
-      {completed.length > 0 && (
-        <div className="jamul-card overflow-x-auto">
+      {completed.length > 0 && (isMobile ? (
+        <MobileSection title="폐기 완료 이력" count={completed.length} empty="">
+          {completed.map((d) => (
+            <MobileCard
+              key={d.id}
+              title={`${d.itemName}${d.size ? ` (${d.size})` : ''}`}
+              meta={`${fmtDate(d.completedDate)} · 사유: ${d.reason || '미기재'}`}
+              right={(
+                <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  수량 <span className="jamul-mono text-sm font-semibold">{fmtNum(d.qty)}</span>{calc.item(d.itemId)?.unit || ''}
+                </span>
+              )}
+            />
+          ))}
+        </MobileSection>
+      ) : (
+        <div className="jamul-card jamul-table-wrap jamul-scrollbar">
           <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>폐기 완료 이력</h3>
           </div>
@@ -3047,7 +3692,7 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -3085,6 +3730,7 @@ function IntakeWarehouseModal({ record, state, calc, actions, onClose }) {
 }
 
 function MaintenanceView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [itemId, setItemId] = useState('');
   const [serial, setSerial] = useState('');
   const [reason, setReason] = useState('');
@@ -3114,6 +3760,22 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
     });
   };
 
+  // 좁은 화면 카드의 처리 버튼들. 대기/입고중에서 같이 씁니다.
+  const maintenanceActions = (m, withIntake) => (
+    <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+      {withIntake && (
+        <button onClick={() => setIntakeTarget(m)} className="text-xs px-3 py-2 rounded-lg font-medium text-white" style={{ background: 'var(--accent)' }}>입고 처리</button>
+      )}
+      <button onClick={() => confirmComplete(m)} className="text-xs px-3 py-2 rounded-lg border" style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}>정비완료</button>
+      <button onClick={() => confirmCancel(m)} className="text-xs px-3 py-2 rounded-lg font-medium" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>입고취소</button>
+    </div>
+  );
+
+  const maintenanceMeta = (m) => [
+    m.serial ? `일련번호 ${m.serial}` : '일련번호 미기재',
+    `사유: ${m.reason || '미기재'}`,
+  ].join(' · ');
+
   return (
     <div className="space-y-4">
       <div className="jamul-card p-4">
@@ -3129,7 +3791,20 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
         </div>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        <MobileSection title="입고대기" count={pending.length} empty="입고 대기중인 품목이 없습니다.">
+          {pending.map((m) => (
+            <MobileCard
+              key={m.id}
+              title={m.itemName}
+              meta={maintenanceMeta(m)}
+              accent="var(--warning)"
+              footer={maintenanceActions(m, true)}
+            />
+          ))}
+        </MobileSection>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>입고대기 ({pending.length})</h3>
         </div>
@@ -3161,8 +3836,22 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
-      <div className="jamul-card overflow-x-auto">
+      {isMobile ? (
+        <MobileSection title="입고중" count={inProgress.length} empty="입고중인 품목이 없습니다.">
+          {inProgress.map((m) => (
+            <MobileCard
+              key={m.id}
+              title={m.itemName}
+              meta={`${maintenanceMeta(m)} · 입고 ${fmtDate(m.intakeDate)}`}
+              accent="var(--accent)"
+              footer={maintenanceActions(m, false)}
+            />
+          ))}
+        </MobileSection>
+      ) : (
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>입고중 ({inProgress.length})</h3>
         </div>
@@ -3195,6 +3884,7 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {intakeTarget && (
         <IntakeWarehouseModal record={intakeTarget} state={state} calc={calc} actions={actions} onClose={() => setIntakeTarget(null)} />
@@ -3207,6 +3897,7 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
  * 물자 이동 로그
  * ------------------------------------------------------------- */
 function LogView({ state }) {
+  const isMobile = useIsMobile();
   const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
 
@@ -3215,50 +3906,83 @@ function LogView({ state }) {
     .filter((l) => (l.itemName || '').toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 
+  const relatedInfo = (l) => [l.warehouseName, l.personName, l.detail].filter(Boolean).join(' · ');
+
+  const typeBadge = (l) => (
+    <span className="text-xs font-medium px-2 py-0.5 rounded-full text-white" style={{ background: 'var(--accent)' }}>{TYPE_LABEL[l.type] || l.type}</span>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }}>
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="border rounded-lg px-3 py-2 text-sm jamul-focus flex-1 min-w-[8rem] md:flex-none" style={{ borderColor: 'var(--border)' }}>
           <option value="all">전체 유형</option>
           {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <div className="relative">
+        <div className="relative flex-1 min-w-[9rem] md:flex-none">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-soft)' }} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="w-full pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
         </div>
       </div>
 
-      <div className="jamul-card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
-              <th className="px-4 py-3 font-medium">일시</th>
-              <th className="px-4 py-3 font-medium">유형</th>
-              <th className="px-4 py-3 font-medium">품목</th>
-              <th className="px-4 py-3 font-medium text-right">수량</th>
-              <th className="px-4 py-3 font-medium">관련 정보</th>
-              <th className="px-4 py-3 font-medium">처리자</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>기록이 없습니다.</td></tr>
-            )}
-            {rows.map((l) => (
-              <tr key={l.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                <td className="px-4 py-3 jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>{fmtDate(l.date)}</td>
-                <td className="px-4 py-3">
-                  <span className="text-xs font-medium px-2 py-0.5 rounded-full text-white" style={{ background: 'var(--accent)' }}>{TYPE_LABEL[l.type] || l.type}</span>
-                </td>
-                <td className="px-4 py-3 font-medium" style={{ color: 'var(--ink)' }}>{l.itemName}</td>
-                <td className="px-4 py-3 text-right jamul-mono">{fmtNum(l.qty)}</td>
-                <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{[l.warehouseName, l.personName, l.detail].filter(Boolean).join(' · ')}</td>
-                <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{l.actor || '-'}</td>
+      {isMobile ? (
+        <MobileSection title="이동 기록" count={rows.length} empty="기록이 없습니다.">
+          <div className="space-y-2">
+            {rows.map((l) => {
+              const related = relatedInfo(l);
+              return (
+                <MobileCard
+                  key={l.id}
+                  title={l.itemName}
+                  meta={`${fmtDate(l.date)} · 처리자 ${l.actor || '-'}`}
+                  right={(
+                    <div className="text-right">
+                      <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>수량</p>
+                      <p className="jamul-mono text-sm font-semibold" style={{ color: 'var(--ink)' }}>{fmtNum(l.qty)}</p>
+                    </div>
+                  )}
+                  footer={(
+                    <div className="mt-2 flex items-center gap-1.5 min-w-0">
+                      {typeBadge(l)}
+                      {related && <span className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>{related}</span>}
+                    </div>
+                  )}
+                />
+              );
+            })}
+          </div>
+        </MobileSection>
+      ) : (
+        <div className="jamul-card jamul-table-wrap jamul-scrollbar">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
+                <th className="px-4 py-3 font-medium">일시</th>
+                <th className="px-4 py-3 font-medium">유형</th>
+                <th className="px-4 py-3 font-medium">품목</th>
+                <th className="px-4 py-3 font-medium text-right">수량</th>
+                <th className="px-4 py-3 font-medium">관련 정보</th>
+                <th className="px-4 py-3 font-medium">처리자</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>기록이 없습니다.</td></tr>
+              )}
+              {rows.map((l) => (
+                <tr key={l.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
+                  <td className="px-4 py-3 jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>{fmtDate(l.date)}</td>
+                  <td className="px-4 py-3">{typeBadge(l)}</td>
+                  <td className="px-4 py-3 font-medium" style={{ color: 'var(--ink)' }}>{l.itemName}</td>
+                  <td className="px-4 py-3 text-right jamul-mono">{fmtNum(l.qty)}</td>
+                  <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{relatedInfo(l)}</td>
+                  <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{l.actor || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -3347,6 +4071,7 @@ function AdminEditModal({ target, adminActions, onClose }) {
 }
 
 function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [editTarget, setEditTarget] = useState(null);
   const pending = state.admins.filter((a) => a.status === 'pending');
   const active = state.admins.filter((a) => a.status !== 'pending');
@@ -3359,10 +4084,126 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
     });
   };
 
+  const confirmReject = (a) => {
+    setConfirmState({
+      message: `'${a.name}'님의 가입 신청을 거절하시겠습니까?`,
+      onConfirm: () => adminActions.rejectAdmin(a.id),
+    });
+  };
+
+  const adminMeta = (a) => `아이디 ${a.username || '-'} · 군번 ${a.militaryId || '-'}`;
+
+  const roleBadge = (a) => (
+    <span
+      className="text-xs px-1.5 py-0.5 rounded-full"
+      style={{ background: a.role === 'admin' ? 'var(--success-bg)' : 'var(--warning-bg)', color: a.role === 'admin' ? 'var(--success)' : 'var(--warning)' }}
+    >
+      {a.role === 'admin' ? '관리자' : '일반 사용자'}
+    </span>
+  );
+
+  const guideText = (
+    <>새 사용자는 로그인 화면의 <b>신규 등록</b> 탭에서 아이디와 비밀번호를 정해 직접 가입 신청합니다. 이곳에서 승인해야 로그인할 수 있습니다.</>
+  );
+
+  if (isMobile) {
+    return (
+      <div className="space-y-4">
+        {pending.length > 0 && (
+          <MobileSection title="가입 승인 대기" count={pending.length} unit="명" empty="가입 승인 대기중인 사용자가 없습니다.">
+            <div className="space-y-2">
+              {pending.map((a) => (
+                <MobileCard
+                  key={a.id}
+                  accent="var(--warning)"
+                  title={a.name}
+                  meta={adminMeta(a)}
+                  footer={(
+                    <div className="mt-2.5 flex gap-2">
+                      <button
+                        onClick={() => adminActions.approveAdmin(a.id)}
+                        className="flex-1 text-sm px-3 py-2 rounded-md text-white jamul-tap"
+                        style={{ background: 'var(--accent)' }}
+                      >
+                        승인
+                      </button>
+                      <button
+                        onClick={() => confirmReject(a)}
+                        className="flex-1 text-sm px-3 py-2 rounded-md jamul-tap"
+                        style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                      >
+                        거절
+                      </button>
+                    </div>
+                  )}
+                />
+              ))}
+            </div>
+          </MobileSection>
+        )}
+
+        <MobileSection title="등록된 사용자" count={active.length} unit="명" empty="등록된 사용자가 없습니다.">
+          <div className="space-y-2">
+            {active.map((a) => {
+              const isMe = a.name === currentAdmin;
+              return (
+                <MobileCard
+                  key={a.id}
+                  title={(
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style={{ background: 'var(--accent)' }}>{a.name[0]}</span>
+                      {a.name}
+                      {isMe && <span className="text-xs font-normal px-1.5 py-0.5 rounded-full" style={{ background: 'var(--border)', color: 'var(--ink-soft)' }}>나</span>}
+                    </span>
+                  )}
+                  meta={adminMeta(a)}
+                  right={roleBadge(a)}
+                  footer={(
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => setEditTarget(a)}
+                        className="text-sm px-3 py-2 rounded-md border inline-flex items-center gap-1 jamul-tap"
+                        style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                      >
+                        <Pencil size={12} />수정
+                      </button>
+                      {!isMe && (
+                        <>
+                          <button
+                            onClick={() => adminActions.setAdminRole(a.id, a.role === 'admin' ? 'user' : 'admin')}
+                            className="text-sm px-3 py-2 rounded-md border jamul-tap"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                          >
+                            {a.role === 'admin' ? '일반 사용자로 변경' : '관리자로 지정'}
+                          </button>
+                          <button
+                            onClick={() => confirmDelete(a)}
+                            className="p-2 rounded-md ml-auto jamul-tap"
+                            aria-label={`${a.name} 삭제`}
+                          >
+                            <Trash2 size={14} color="var(--danger)" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                />
+              );
+            })}
+          </div>
+        </MobileSection>
+
+        <p className="jamul-card p-3 text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{guideText}</p>
+
+        {editTarget && <AdminEditModal target={editTarget} adminActions={adminActions} onClose={() => setEditTarget(null)} />}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {pending.length > 0 && (
-        <div className="jamul-card overflow-x-auto">
+        <div className="jamul-card jamul-table-wrap jamul-scrollbar">
           <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
               <AlertTriangle size={14} color="var(--warning)" />가입 승인 대기 ({pending.length})
@@ -3392,10 +4233,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
                       승인
                     </button>
                     <button
-                      onClick={() => setConfirmState({
-                        message: `'${a.name}'님의 가입 신청을 거절하시겠습니까?`,
-                        onConfirm: () => adminActions.rejectAdmin(a.id),
-                      })}
+                      onClick={() => confirmReject(a)}
                       className="text-xs px-2.5 py-1.5 rounded-md"
                       style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
                     >
@@ -3409,7 +4247,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
         </div>
       )}
 
-      <div className="jamul-card overflow-x-auto">
+      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>등록된 사용자 ({active.length})</h3>
         </div>
@@ -3437,14 +4275,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
                     </span>
                   </td>
                   <td className="px-4 py-3" style={{ color: 'var(--ink-soft)' }}>{a.militaryId || '-'}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className="text-xs px-1.5 py-0.5 rounded-full"
-                      style={{ background: a.role === 'admin' ? 'var(--success-bg)' : 'var(--warning-bg)', color: a.role === 'admin' ? 'var(--success)' : 'var(--warning)' }}
-                    >
-                      {a.role === 'admin' ? '관리자' : '일반 사용자'}
-                    </span>
-                  </td>
+                  <td className="px-4 py-3">{roleBadge(a)}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => setEditTarget(a)}
@@ -3476,9 +4307,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
             })}
           </tbody>
         </table>
-        <p className="text-xs px-4 py-3" style={{ color: 'var(--ink-soft)' }}>
-          새 사용자는 로그인 화면의 <b>신규 등록</b> 탭에서 아이디와 비밀번호를 정해 직접 가입 신청합니다. 이곳에서 승인해야 로그인할 수 있습니다.
-        </p>
+        <p className="text-xs px-4 py-3" style={{ color: 'var(--ink-soft)' }}>{guideText}</p>
       </div>
 
       {editTarget && <AdminEditModal target={editTarget} adminActions={adminActions} onClose={() => setEditTarget(null)} />}
@@ -4449,7 +5278,10 @@ export default function App() {
   const safeActiveTab = (activeTab === 'admins' && !isAdmin) ? 'dashboard' : activeTab;
 
   return (
-    <div className="jamul-root flex h-screen w-full overflow-hidden">
+    <div
+      className="jamul-root jamul-screen flex w-full overflow-hidden"
+      style={{ paddingLeft: 'var(--safe-left)', paddingRight: 'var(--safe-right)' }}
+    >
       <GlobalStyle />
       {sidebarOpen && (
         <>
@@ -4487,7 +5319,11 @@ export default function App() {
           menuOpen={sidebarOpen}
           onToggleMenu={() => setSidebarOpen((v) => !v)}
         />
-        <main className="flex-1 overflow-y-auto jamul-scrollbar p-4 md:p-6">
+        <main
+          className="flex-1 overflow-y-auto jamul-scrollbar p-3 md:p-6"
+          /* 하단 탭바와 홈 인디케이터에 내용이 가리지 않도록 아래 여백을 둡니다. */
+          style={{ paddingBottom: 'calc(var(--tabbar-h) + var(--safe-bottom) + 0.75rem)' }}
+        >
           {safeActiveTab === 'dashboard' && <DashboardView state={state} calc={calc} setActiveTab={setActiveTab} />}
           {safeActiveTab === 'inventory' && <InventoryView state={state} calc={calc} actions={actions} />}
           {safeActiveTab === 'warehouses' && <WarehousesView state={state} calc={calc} actions={actions} setConfirmState={setConfirmState} />}
@@ -4501,6 +5337,15 @@ export default function App() {
           {safeActiveTab === 'account' && <MyAccountView currentAdmin={currentAdmin} currentUserId={currentUserId} isAdmin={isAdmin} me={myProfile} onChangePassword={changeOwnPassword} onUpdateProfile={updateOwnProfile} />}
         </main>
       </div>
+      <BottomNav
+        activeTab={safeActiveTab}
+        setActiveTab={(tab) => { setActiveTab(tab); setSidebarOpen(false); }}
+        onOpenMenu={() => setSidebarOpen((v) => !v)}
+        menuOpen={sidebarOpen}
+        state={state}
+        calc={calc}
+        isAdmin={isAdmin}
+      />
       <Toast toast={toast} />
       <ConfirmDialog confirmState={confirmState} setConfirmState={setConfirmState} />
     </div>
