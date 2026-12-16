@@ -3511,7 +3511,24 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
 /* ---------------------------------------------------------------
  * 폐품 관리
  * ------------------------------------------------------------- */
+// 좁은 화면에서 표 한 덩어리를 대신하는 묶음. 제목을 카드 밖으로 빼서
+// 카드 안에 카드가 들어가는 답답한 모양을 피합니다.
+function MobileSection({ title, count, empty, children }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2 px-0.5">
+        <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>{title}</h3>
+        {count !== undefined && <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>{count}건</span>}
+      </div>
+      {count === 0
+        ? <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>{empty}</div>
+        : children}
+    </div>
+  );
+}
+
 function DisposalView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [itemId, setItemId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [qty, setQty] = useState('');
@@ -3544,9 +3561,49 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
           <input type="number" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="수량" className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유" className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
         </div>
-        <button onClick={submit} className="jamul-btn-primary mt-3 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center gap-1"><Plus size={14} />대기 목록에 등록</button>
+        <button onClick={submit} className="jamul-btn-primary mt-3 w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium inline-flex items-center justify-center gap-1"><Plus size={14} />대기 목록에 등록</button>
       </div>
 
+      {isMobile ? (
+        <MobileSection title="폐기 대기 목록" count={pending.length} empty="폐기 대기중인 품목이 없습니다.">
+          {pending.map((d) => (
+            <MobileCard
+              key={d.id}
+              title={`${d.itemName}${d.size ? ` (${d.size})` : ''}`}
+              meta={`${d.warehouseName || '창고 미지정'} · 사유: ${d.reason || '미기재'}`}
+              right={(
+                <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  수량 <span className="jamul-mono text-sm font-semibold" style={{ color: 'var(--ink)' }}>{fmtNum(d.qty)}</span>{calc.item(d.itemId)?.unit || ''}
+                </span>
+              )}
+              accent="var(--warning)"
+              footer={(
+                <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <button
+                    onClick={() => setConfirmState({
+                      message: '폐기 처리를 진행하시겠습니까?',
+                      detail: '재산수량 및 보유수량에서 즉시 차감되며 되돌릴 수 없습니다.',
+                      onConfirm: () => actions.completeDisposal(d.id),
+                    })}
+                    className="text-xs px-3 py-2 rounded-lg font-medium"
+                    style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                  >
+                    폐기 처리
+                  </button>
+                  <button
+                    onClick={() => actions.deleteDisposalPending(d.id)}
+                    className="ml-auto rounded-lg border jamul-tap"
+                    style={{ borderColor: 'var(--border)' }}
+                    aria-label="대기 목록에서 제거"
+                  >
+                    <X size={14} style={{ color: 'var(--ink-soft)' }} />
+                  </button>
+                </div>
+              )}
+            />
+          ))}
+        </MobileSection>
+      ) : (
       <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>폐기 대기 목록 ({pending.length})</h3>
@@ -3592,8 +3649,24 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
-      {completed.length > 0 && (
+      {completed.length > 0 && (isMobile ? (
+        <MobileSection title="폐기 완료 이력" count={completed.length} empty="">
+          {completed.map((d) => (
+            <MobileCard
+              key={d.id}
+              title={`${d.itemName}${d.size ? ` (${d.size})` : ''}`}
+              meta={`${fmtDate(d.completedDate)} · 사유: ${d.reason || '미기재'}`}
+              right={(
+                <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>
+                  수량 <span className="jamul-mono text-sm font-semibold">{fmtNum(d.qty)}</span>{calc.item(d.itemId)?.unit || ''}
+                </span>
+              )}
+            />
+          ))}
+        </MobileSection>
+      ) : (
         <div className="jamul-card jamul-table-wrap jamul-scrollbar">
           <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>폐기 완료 이력</h3>
@@ -3619,7 +3692,7 @@ function DisposalView({ state, calc, actions, setConfirmState }) {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -3657,6 +3730,7 @@ function IntakeWarehouseModal({ record, state, calc, actions, onClose }) {
 }
 
 function MaintenanceView({ state, calc, actions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [itemId, setItemId] = useState('');
   const [serial, setSerial] = useState('');
   const [reason, setReason] = useState('');
@@ -3686,6 +3760,22 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
     });
   };
 
+  // 좁은 화면 카드의 처리 버튼들. 대기/입고중에서 같이 씁니다.
+  const maintenanceActions = (m, withIntake) => (
+    <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
+      {withIntake && (
+        <button onClick={() => setIntakeTarget(m)} className="text-xs px-3 py-2 rounded-lg font-medium text-white" style={{ background: 'var(--accent)' }}>입고 처리</button>
+      )}
+      <button onClick={() => confirmComplete(m)} className="text-xs px-3 py-2 rounded-lg border" style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}>정비완료</button>
+      <button onClick={() => confirmCancel(m)} className="text-xs px-3 py-2 rounded-lg font-medium" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>입고취소</button>
+    </div>
+  );
+
+  const maintenanceMeta = (m) => [
+    m.serial ? `일련번호 ${m.serial}` : '일련번호 미기재',
+    `사유: ${m.reason || '미기재'}`,
+  ].join(' · ');
+
   return (
     <div className="space-y-4">
       <div className="jamul-card p-4">
@@ -3701,6 +3791,19 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
         </div>
       </div>
 
+      {isMobile ? (
+        <MobileSection title="입고대기" count={pending.length} empty="입고 대기중인 품목이 없습니다.">
+          {pending.map((m) => (
+            <MobileCard
+              key={m.id}
+              title={m.itemName}
+              meta={maintenanceMeta(m)}
+              accent="var(--warning)"
+              footer={maintenanceActions(m, true)}
+            />
+          ))}
+        </MobileSection>
+      ) : (
       <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>입고대기 ({pending.length})</h3>
@@ -3733,7 +3836,21 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
+      {isMobile ? (
+        <MobileSection title="입고중" count={inProgress.length} empty="입고중인 품목이 없습니다.">
+          {inProgress.map((m) => (
+            <MobileCard
+              key={m.id}
+              title={m.itemName}
+              meta={`${maintenanceMeta(m)} · 입고 ${fmtDate(m.intakeDate)}`}
+              accent="var(--accent)"
+              footer={maintenanceActions(m, false)}
+            />
+          ))}
+        </MobileSection>
+      ) : (
       <div className="jamul-card jamul-table-wrap jamul-scrollbar">
         <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>입고중 ({inProgress.length})</h3>
@@ -3767,6 +3884,7 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {intakeTarget && (
         <IntakeWarehouseModal record={intakeTarget} state={state} calc={calc} actions={actions} onClose={() => setIntakeTarget(null)} />
