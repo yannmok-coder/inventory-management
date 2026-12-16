@@ -3513,12 +3513,12 @@ function ItemsView({ state, calc, actions, setConfirmState }) {
  * ------------------------------------------------------------- */
 // 좁은 화면에서 표 한 덩어리를 대신하는 묶음. 제목을 카드 밖으로 빼서
 // 카드 안에 카드가 들어가는 답답한 모양을 피합니다.
-function MobileSection({ title, count, empty, children }) {
+function MobileSection({ title, count, unit = '건', empty, children }) {
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-2 px-0.5">
         <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>{title}</h3>
-        {count !== undefined && <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>{count}건</span>}
+        {count !== undefined && <span className="text-xs" style={{ color: 'var(--ink-soft)' }}>{count}{unit}</span>}
       </div>
       {count === 0
         ? <div className="jamul-card p-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>{empty}</div>
@@ -3897,6 +3897,7 @@ function MaintenanceView({ state, calc, actions, setConfirmState }) {
  * 물자 이동 로그
  * ------------------------------------------------------------- */
 function LogView({ state }) {
+  const isMobile = useIsMobile();
   const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
 
@@ -3905,50 +3906,83 @@ function LogView({ state }) {
     .filter((l) => (l.itemName || '').toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 
+  const relatedInfo = (l) => [l.warehouseName, l.personName, l.detail].filter(Boolean).join(' · ');
+
+  const typeBadge = (l) => (
+    <span className="text-xs font-medium px-2 py-0.5 rounded-full text-white" style={{ background: 'var(--accent)' }}>{TYPE_LABEL[l.type] || l.type}</span>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="border rounded-lg px-3 py-2 text-sm jamul-focus" style={{ borderColor: 'var(--border)' }}>
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="border rounded-lg px-3 py-2 text-sm jamul-focus flex-1 min-w-[8rem] md:flex-none" style={{ borderColor: 'var(--border)' }}>
           <option value="all">전체 유형</option>
           {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <div className="relative">
+        <div className="relative flex-1 min-w-[9rem] md:flex-none">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-soft)' }} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="품목명 검색" className="w-full pl-8 pr-3 py-2 rounded-lg border text-sm jamul-focus" style={{ borderColor: 'var(--border)' }} />
         </div>
       </div>
 
-      <div className="jamul-card jamul-table-wrap jamul-scrollbar">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
-              <th className="px-4 py-3 font-medium">일시</th>
-              <th className="px-4 py-3 font-medium">유형</th>
-              <th className="px-4 py-3 font-medium">품목</th>
-              <th className="px-4 py-3 font-medium text-right">수량</th>
-              <th className="px-4 py-3 font-medium">관련 정보</th>
-              <th className="px-4 py-3 font-medium">처리자</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>기록이 없습니다.</td></tr>
-            )}
-            {rows.map((l) => (
-              <tr key={l.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                <td className="px-4 py-3 jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>{fmtDate(l.date)}</td>
-                <td className="px-4 py-3">
-                  <span className="text-xs font-medium px-2 py-0.5 rounded-full text-white" style={{ background: 'var(--accent)' }}>{TYPE_LABEL[l.type] || l.type}</span>
-                </td>
-                <td className="px-4 py-3 font-medium" style={{ color: 'var(--ink)' }}>{l.itemName}</td>
-                <td className="px-4 py-3 text-right jamul-mono">{fmtNum(l.qty)}</td>
-                <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{[l.warehouseName, l.personName, l.detail].filter(Boolean).join(' · ')}</td>
-                <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{l.actor || '-'}</td>
+      {isMobile ? (
+        <MobileSection title="이동 기록" count={rows.length} empty="기록이 없습니다.">
+          <div className="space-y-2">
+            {rows.map((l) => {
+              const related = relatedInfo(l);
+              return (
+                <MobileCard
+                  key={l.id}
+                  title={l.itemName}
+                  meta={`${fmtDate(l.date)} · 처리자 ${l.actor || '-'}`}
+                  right={(
+                    <div className="text-right">
+                      <p className="text-xs" style={{ color: 'var(--ink-soft)' }}>수량</p>
+                      <p className="jamul-mono text-sm font-semibold" style={{ color: 'var(--ink)' }}>{fmtNum(l.qty)}</p>
+                    </div>
+                  )}
+                  footer={(
+                    <div className="mt-2 flex items-center gap-1.5 min-w-0">
+                      {typeBadge(l)}
+                      {related && <span className="text-xs truncate" style={{ color: 'var(--ink-soft)' }}>{related}</span>}
+                    </div>
+                  )}
+                />
+              );
+            })}
+          </div>
+        </MobileSection>
+      ) : (
+        <div className="jamul-card jamul-table-wrap jamul-scrollbar">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left border-b" style={{ borderColor: 'var(--border)', color: 'var(--ink-soft)' }}>
+                <th className="px-4 py-3 font-medium">일시</th>
+                <th className="px-4 py-3 font-medium">유형</th>
+                <th className="px-4 py-3 font-medium">품목</th>
+                <th className="px-4 py-3 font-medium text-right">수량</th>
+                <th className="px-4 py-3 font-medium">관련 정보</th>
+                <th className="px-4 py-3 font-medium">처리자</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-xs" style={{ color: 'var(--ink-soft)' }}>기록이 없습니다.</td></tr>
+              )}
+              {rows.map((l) => (
+                <tr key={l.id} className="border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
+                  <td className="px-4 py-3 jamul-mono text-xs" style={{ color: 'var(--ink-soft)' }}>{fmtDate(l.date)}</td>
+                  <td className="px-4 py-3">{typeBadge(l)}</td>
+                  <td className="px-4 py-3 font-medium" style={{ color: 'var(--ink)' }}>{l.itemName}</td>
+                  <td className="px-4 py-3 text-right jamul-mono">{fmtNum(l.qty)}</td>
+                  <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{relatedInfo(l)}</td>
+                  <td className="px-4 py-3 text-xs" style={{ color: 'var(--ink-soft)' }}>{l.actor || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -4037,6 +4071,7 @@ function AdminEditModal({ target, adminActions, onClose }) {
 }
 
 function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
+  const isMobile = useIsMobile();
   const [editTarget, setEditTarget] = useState(null);
   const pending = state.admins.filter((a) => a.status === 'pending');
   const active = state.admins.filter((a) => a.status !== 'pending');
@@ -4048,6 +4083,122 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
       onConfirm: () => adminActions.deleteAdmin(a.id),
     });
   };
+
+  const confirmReject = (a) => {
+    setConfirmState({
+      message: `'${a.name}'님의 가입 신청을 거절하시겠습니까?`,
+      onConfirm: () => adminActions.rejectAdmin(a.id),
+    });
+  };
+
+  const adminMeta = (a) => `아이디 ${a.username || '-'} · 군번 ${a.militaryId || '-'}`;
+
+  const roleBadge = (a) => (
+    <span
+      className="text-xs px-1.5 py-0.5 rounded-full"
+      style={{ background: a.role === 'admin' ? 'var(--success-bg)' : 'var(--warning-bg)', color: a.role === 'admin' ? 'var(--success)' : 'var(--warning)' }}
+    >
+      {a.role === 'admin' ? '관리자' : '일반 사용자'}
+    </span>
+  );
+
+  const guideText = (
+    <>새 사용자는 로그인 화면의 <b>신규 등록</b> 탭에서 아이디와 비밀번호를 정해 직접 가입 신청합니다. 이곳에서 승인해야 로그인할 수 있습니다.</>
+  );
+
+  if (isMobile) {
+    return (
+      <div className="space-y-4">
+        {pending.length > 0 && (
+          <MobileSection title="가입 승인 대기" count={pending.length} unit="명" empty="가입 승인 대기중인 사용자가 없습니다.">
+            <div className="space-y-2">
+              {pending.map((a) => (
+                <MobileCard
+                  key={a.id}
+                  accent="var(--warning)"
+                  title={a.name}
+                  meta={adminMeta(a)}
+                  footer={(
+                    <div className="mt-2.5 flex gap-2">
+                      <button
+                        onClick={() => adminActions.approveAdmin(a.id)}
+                        className="flex-1 text-sm px-3 py-2 rounded-md text-white jamul-tap"
+                        style={{ background: 'var(--accent)' }}
+                      >
+                        승인
+                      </button>
+                      <button
+                        onClick={() => confirmReject(a)}
+                        className="flex-1 text-sm px-3 py-2 rounded-md jamul-tap"
+                        style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                      >
+                        거절
+                      </button>
+                    </div>
+                  )}
+                />
+              ))}
+            </div>
+          </MobileSection>
+        )}
+
+        <MobileSection title="등록된 사용자" count={active.length} unit="명" empty="등록된 사용자가 없습니다.">
+          <div className="space-y-2">
+            {active.map((a) => {
+              const isMe = a.name === currentAdmin;
+              return (
+                <MobileCard
+                  key={a.id}
+                  title={(
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style={{ background: 'var(--accent)' }}>{a.name[0]}</span>
+                      {a.name}
+                      {isMe && <span className="text-xs font-normal px-1.5 py-0.5 rounded-full" style={{ background: 'var(--border)', color: 'var(--ink-soft)' }}>나</span>}
+                    </span>
+                  )}
+                  meta={adminMeta(a)}
+                  right={roleBadge(a)}
+                  footer={(
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => setEditTarget(a)}
+                        className="text-sm px-3 py-2 rounded-md border inline-flex items-center gap-1 jamul-tap"
+                        style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                      >
+                        <Pencil size={12} />수정
+                      </button>
+                      {!isMe && (
+                        <>
+                          <button
+                            onClick={() => adminActions.setAdminRole(a.id, a.role === 'admin' ? 'user' : 'admin')}
+                            className="text-sm px-3 py-2 rounded-md border jamul-tap"
+                            style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}
+                          >
+                            {a.role === 'admin' ? '일반 사용자로 변경' : '관리자로 지정'}
+                          </button>
+                          <button
+                            onClick={() => confirmDelete(a)}
+                            className="p-2 rounded-md ml-auto jamul-tap"
+                            aria-label={`${a.name} 삭제`}
+                          >
+                            <Trash2 size={14} color="var(--danger)" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                />
+              );
+            })}
+          </div>
+        </MobileSection>
+
+        <p className="jamul-card p-3 text-xs leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{guideText}</p>
+
+        {editTarget && <AdminEditModal target={editTarget} adminActions={adminActions} onClose={() => setEditTarget(null)} />}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -4082,10 +4233,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
                       승인
                     </button>
                     <button
-                      onClick={() => setConfirmState({
-                        message: `'${a.name}'님의 가입 신청을 거절하시겠습니까?`,
-                        onConfirm: () => adminActions.rejectAdmin(a.id),
-                      })}
+                      onClick={() => confirmReject(a)}
                       className="text-xs px-2.5 py-1.5 rounded-md"
                       style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
                     >
@@ -4127,14 +4275,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
                     </span>
                   </td>
                   <td className="px-4 py-3" style={{ color: 'var(--ink-soft)' }}>{a.militaryId || '-'}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className="text-xs px-1.5 py-0.5 rounded-full"
-                      style={{ background: a.role === 'admin' ? 'var(--success-bg)' : 'var(--warning-bg)', color: a.role === 'admin' ? 'var(--success)' : 'var(--warning)' }}
-                    >
-                      {a.role === 'admin' ? '관리자' : '일반 사용자'}
-                    </span>
-                  </td>
+                  <td className="px-4 py-3">{roleBadge(a)}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => setEditTarget(a)}
@@ -4166,9 +4307,7 @@ function AdminsView({ state, currentAdmin, adminActions, setConfirmState }) {
             })}
           </tbody>
         </table>
-        <p className="text-xs px-4 py-3" style={{ color: 'var(--ink-soft)' }}>
-          새 사용자는 로그인 화면의 <b>신규 등록</b> 탭에서 아이디와 비밀번호를 정해 직접 가입 신청합니다. 이곳에서 승인해야 로그인할 수 있습니다.
-        </p>
+        <p className="text-xs px-4 py-3" style={{ color: 'var(--ink-soft)' }}>{guideText}</p>
       </div>
 
       {editTarget && <AdminEditModal target={editTarget} adminActions={adminActions} onClose={() => setEditTarget(null)} />}
